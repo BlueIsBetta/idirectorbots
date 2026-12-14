@@ -10,16 +10,30 @@ Serve this directory over HTTP (the WebCrypto vault and service worker require a
 python3 -m http.server 8000
 ```
 
-Open `http://localhost:8000/`. First run opens Brain Activation. Paste your NVIDIA API key, create a Secure Cards passphrase, and pass the live model test. The requested model is `nvidia/nemotron-3.5-super-vl-120b-a12b` at `https://integrate.api.nvidia.com/v1/chat/completions`. After reload, enter the passphrase to decrypt the stored key; the key itself is never written to localStorage or workspace exports.
+Open `http://localhost:8000/`. First run opens Brain Activation. Paste your NVIDIA API key, create a Secure Cards passphrase, optionally set your trusted HTTPS relay base URL, and pass the live model test. The requested model is `nvidia/nemotron-3.5-super-vl-120b-a12b`. By default requests go directly to `https://integrate.api.nvidia.com/v1/chat/completions`; with a relay such as `https://relay.example/v1`, chat and embeddings use the matching OpenAI-compatible paths on that relay. After reload, enter the passphrase to decrypt the stored key; the key itself is never written to localStorage or workspace exports.
 
 ## Brain and privacy architecture
 
 - Every seat uses the same NVIDIA model and has a role-specific system prompt plus editable seat training. Tool calls use an in-app allow/ask/deny policy and execute locally in the page; the model gets tool results and may continue for up to four tool rounds.
-- An unactivated team is inert and locked. There are no canned offline answers. Request failures show the NVIDIA error and keep the task retryable.
-- The NVIDIA key is encrypted with WebCrypto AES-GCM; its key is derived from the Director's passphrase with PBKDF2-SHA-256 (250,000 rounds). The encrypted record is in IndexedDB. Unlocking decrypts it into page memory for the active session; auto-lock clears that memory and locks the team. The key is sent only to NVIDIA's endpoint.
+- An unactivated team is inert and locked. There are no canned offline answers. Request failures show the real provider/network error and keep the task retryable.
+- Relay configuration is an optional HTTPS base URL saved in local workspace state, never a secret. The app appends `/chat/completions` and `/embeddings`; leaving it blank selects the NVIDIA direct endpoints. A browser `Failed to fetch` can mean CORS or network blocking, not necessarily a bad key. The UI explains this and offers the relay setting plus retry. GitHub Pages cannot configure NVIDIA's CORS policy; a relay must allow the deployed Pages origin and handle preflight requests.
+- The NVIDIA key is encrypted with WebCrypto AES-GCM; its key is derived from the Director's passphrase with PBKDF2-SHA-256 (250,000 rounds). The encrypted record is in IndexedDB. Unlocking decrypts it into page memory for the active session; auto-lock clears that memory and locks the team. With no relay configured, the browser sends requests directly to NVIDIA. With a relay, the browser sends the bearer key to that configured relay for forwarding. Only configure a relay you control and trust; the relay operator can see the key in transit and must forward it only to NVIDIA without logging or storing it.
 - Secure Cards encrypt card fields as a vault payload with AES-GCM. Wrong passphrases fail decryption; vault entries are masked while locked and not included in logs, memory, or bot prompts. Card approvals are one-use and record bot, card, purpose, and expiry without recording secrets. No configured connector currently consumes a card, so approval does not imply that a credential was used.
 - Local application state uses `idirectorbot-state-v1` in localStorage. Browser-drive files and encrypted vault records use IndexedDB. Activity entries are timestamped. Workspace export excludes the NVIDIA key and chat transcript and carries vault data only as ciphertext.
 - This is not a Muse Secure Vault, OS keychain, or protection against a compromised browser/device. WebCrypto cannot protect a secret from malicious same-origin JavaScript while unlocked. Use a unique passphrase and a trusted device.
+
+### Optional NVIDIA relay contract
+
+No relay server is bundled or hosted by this repository. A Director may configure their own HTTPS OpenAI-compatible relay base (for example `https://relay.example/v1`). The browser sends the request body and NVIDIA bearer key to that configured relay; it must forward the key only to NVIDIA and never log, cache, or persist the key or request authorization header. The relay operator can see the key in transit and must therefore be trusted.
+
+The relay contract is a narrow pass-through:
+
+| Browser request | Fixed upstream |
+|---|---|
+| `POST /v1/chat/completions` | `https://integrate.api.nvidia.com/v1/chat/completions` |
+| `POST /v1/embeddings` | `https://integrate.api.nvidia.com/v1/embeddings` |
+
+Forward the JSON body, `Authorization` header, upstream status, content type, and response body. Support preflight with `Access-Control-Allow-Methods: POST, OPTIONS` and `Access-Control-Allow-Headers: Authorization, Content-Type`. For the default Pages hostname, the allowed origin is `https://blueisbetta.github.io`; replace it with the exact deployed origin if a custom domain is used. Restrict upstream destinations to NVIDIA rather than accepting arbitrary URLs; apply abuse controls because CORS is not authentication. Never log request bodies or authorization headers. A `Failed to fetch` in the browser may be a CORS/network failure; configuring a relay does not itself guarantee availability or correct CORS.
 
 ## App architecture
 
@@ -46,13 +60,13 @@ Current seats: Finn (Builder), Maya (Spec), Devon (QA), Operator (Approver), Ivy
 
 ## Skills matrix
 
-Listings below were supplied as verified on skills.sh by Billy. Listing verification is not a claim that package code was downloaded, reviewed, installed, or executed. The UI provides persisted catalog install/enable flags and seat assignment only; it does not install code. External skill instructions remain untrusted data and must be reviewed before any future execution. Reject instructions requesting credentials, exfiltration, or disabled safeguards.
+Listings below were verified by Jewel on the skills.sh homepage. Listing verification is not a claim that package code was downloaded, reviewed, installed, or executed. The UI provides persisted catalog install/enable flags and seat assignment only; it does not install code. External skill instructions remain untrusted data and must be reviewed before any future execution. Reject instructions requesting credentials, exfiltration, or disabled safeguards.
 
 **Integration for each matrix row:** the in-app catalog stores a local installed flag, enable/disable state, and multi-seat assignment in versioned local state. Those controls are metadata only; no external skill contents are fetched or executed. Owner, listing/repository, purpose, seats, and evidence/gap are recorded per skill below.
 
 | Skill | Owner / source | Purpose | Assigned seats | Evidence / gap |
 |---|---|---|---|---|
-| `find-skills` | skills.sh — `vercel-labs/skills` | Discover task-relevant skills | Maya, Finn | Listing verified by Billy; no package executed |
+| `find-skills` | skills.sh — `vercel-labs/skills` | Discover task-relevant skills | Maya, Finn | Jewel verified homepage listing; no package executed |
 | `agent-browser` | skills.sh — `vercel-labs/agent-browser` | Browser session evidence | Devon, Aria | Listing verified; app uses Playwright only in development |
 | `research` | skills.sh — `mattpocock/skills` | Source gathering | Owen, Maya, Ivy | Listing verified; live fetch limited by CORS |
 | `handoff` | skills.sh — `mattpocock/skills` | Context transfer | Operator, Maya, Finn | Listing verified; local handoff implementation |
@@ -64,7 +78,7 @@ Listings below were supplied as verified on skills.sh by Billy. Listing verifica
 | `frontend-design` | skills.sh — `anthropics/skills` | Interface direction and layout | Ivy, Leo, Nova | Listing verified |
 | `web-design-guidelines` | skills.sh — `vercel-labs/agent-skills` | Web design quality | Aria, Ivy | Listing verified |
 | `vercel-react-best-practices` | skills.sh — `vercel-labs/agent-skills` | React implementation patterns | Nova, Finn | Listing verified; this app is vanilla JS |
-| `ui-ux-pro-max` | skills.sh listing | UI/UX quality guidance | Ivy, Aria | Listing verified by Billy; repository attribution not independently recorded |
+| `ui-ux-pro-max` | skills.sh listing | UI/UX quality guidance | Ivy, Aria | Jewel verified homepage listing; repository attribution not independently recorded |
 | `systematic-debugging` | skills.sh — `obra/superpowers` | Evidence-based diagnosis | Devon, Finn | Listing verified |
 | `brainstorming` | skills.sh — `obra/superpowers` | Explore options | Maya, Ivy | Listing verified |
 | `supabase-postgres-best-practices` | skills.sh — `supabase/agent-skills` | PostgreSQL/Supabase practices | Priya, Finn, Devon | Listing verified; connector remains not connected |

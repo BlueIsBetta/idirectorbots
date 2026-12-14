@@ -30,6 +30,38 @@ const clone = (value) => JSON.parse(JSON.stringify(value));
 let nvidiaKey = "";
 let selectedModel = localStorage.getItem(NVIDIA_MODEL_KEY) || DEFAULT_MODEL;
 
+function normalizeRelayEndpoint(value) {
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  let url;
+  try {
+    url = new URL(raw);
+  } catch (_) {
+    throw new Error("Enter a valid relay base URL, such as https://relay.example/v1.");
+  }
+  if (url.protocol !== "https:" || !url.hostname || url.username || url.password || url.search || url.hash) {
+    throw new Error("Relay URL must use HTTPS and cannot include credentials, query parameters, or a fragment.");
+  }
+  return url.href.replace(/\/+$/, "");
+}
+
+function apiEndpoint(path) {
+  const relay = normalizeRelayEndpoint(state.relayEndpoint);
+  if (relay) return `${relay}/${path}`;
+  if (path === "chat/completions") return NVIDIA_ENDPOINT;
+  if (path === "embeddings") return NVIDIA_EMBEDDINGS_ENDPOINT;
+  throw new Error("Unsupported NVIDIA API path.");
+}
+
+function explainFetchError(error) {
+  const message = (error instanceof Error ? error.message : "Network request failed").replace(/[.]+$/, "");
+  if (!/failed to fetch|networkerror|load failed/i.test(message)) return message;
+  if (state.relayEndpoint) {
+    return `${message}. The browser could not reach your configured relay; check that it is online and allows this GitHub Pages origin through CORS, then retry`;
+  }
+  return `${message}. This may be browser CORS or network blocking. Set a trusted HTTPS relay base URL in Brain settings and retry`;
+}
+
 function getDefaultTraining(name, role) {
   return [
     `Seat: ${name} (${role})`,
@@ -120,6 +152,7 @@ const defaultState = () => ({
   feedback: [],
   learnedChanges: [],
   databaseSettings: { supabaseUrl: "", status: "not-connected" },
+  relayEndpoint: "",
   jobs: [],
   notifications: [],
   policies: [],
@@ -347,6 +380,7 @@ function loadState() {
     databaseSettings: saved.databaseSettings && typeof saved.databaseSettings === "object"
       ? { ...base.databaseSettings, ...saved.databaseSettings, status: "not-connected" }
       : base.databaseSettings,
+    relayEndpoint: typeof saved.relayEndpoint === "string" ? saved.relayEndpoint : "",
     jobs: Array.isArray(saved.jobs) ? saved.jobs.map((job) =>
       job.status === "running" ? { ...job, status: "retry", updatedAt: new Date().toISOString() } : job
     ) : [],
@@ -522,7 +556,7 @@ async function requestEmbeddings(inputs, inputType) {
     let response;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        response = await fetch(NVIDIA_EMBEDDINGS_ENDPOINT, {
+        response = await fetch(apiEndpoint("embeddings"), {
           method: "POST",
           headers: { "Content-Type": "application/json", "Authorization": `Bearer ${nvidiaKey}` },
           body: JSON.stringify({ model: EMBEDDING_MODEL, input: batch, input_type: inputType })
@@ -531,7 +565,7 @@ async function requestEmbeddings(inputs, inputType) {
         if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) break;
       } catch (error) {
         state.usage.requests += 1;
-        if (attempt === 2) throw error;
+        if (attempt === 2) throw new Error(explainFetchError(error));
       }
       persist();
       await new Promise((resolve) => window.setTimeout(resolve, 750 * (2 ** attempt)));
@@ -1018,6 +1052,8 @@ function consumeApproval(action) {
 
 function renderAll() {
   $("daemon-endpoint").value = state.daemonEndpoint;
+  $("relay-endpoint").value = state.relayEndpoint || "";
+  $("activation-relay").value = state.relayEndpoint || "";
   $("daemon-status").textContent = state.daemonEndpoint
     ? `Endpoint saved (${state.daemonEndpoint}), not connected. OS filesystem access is unavailable until a reviewed daemon protocol exists.`
     : "No daemon configured. OS filesystem access is unavailable.";
@@ -1581,7 +1617,7 @@ async function callNvidiaChat(key, bot, userMessage) {
     let response;
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
-        response = await fetch(NVIDIA_ENDPOINT, {
+        response = await fetch(apiEndpoint("chat/completions"), {
           method: "POST",
           headers: { "Content-Type": "application/json", "Authorization": `Bearer ${key}` },
           body: JSON.stringify({ model: selectedModel, messages, tools, tool_choice: "auto", max_tokens: 700, temperature: 0.2, stream: false })
@@ -1590,7 +1626,7 @@ async function callNvidiaChat(key, bot, userMessage) {
         if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) break;
       } catch (error) {
         state.usage.requests += 1;
-        if (attempt === 2) throw error;
+        if (attempt === 2) throw new Error(explainFetchError(error));
       }
       persist();
       await new Promise((resolve) => window.setTimeout(resolve, 750 * (2 ** attempt)));
@@ -2670,7 +2706,7 @@ $("import-workspace").addEventListener("change", async (event) => {
       throw new Error(`Unsupported workspace database schema version: ${payload.databaseSchemaVersion}.`);
     }
     const imported = payload.state;
-    const allowed = ["bots", "workflows", "tools", "catalog", "skills", "routines", "memory", "teamMemory", "usage", "evaluations", "feedback", "learnedChanges", "databaseSettings", "jobs", "notifications", "policies", "gitConfig", "daemonEndpoint", "activity", "suggestion"];
+    const allowed = ["bots", "workflows", "tools", "catalog", "skills", "routines", "memory", "teamMemory", "usage", "evaluations", "feedback", "learnedChanges", "databaseSettings", "relayEndpoint", "jobs", "notifications", "policies", "gitConfig", "daemonEndpoint", "activity", "suggestion"];
     allowed.forEach((key) => { if (key in imported) state[key] = imported[key]; });
     state.approval = null;
     state.toolApprovals = [];
@@ -3071,6 +3107,14 @@ $("fs-list").addEventListener("click", async (event) => {
 $("activate-brain").addEventListener("click", async () => {
   let entered = $("activation-key").value.trim();
   const passphrase = $("activation-passphrase").value;
+  try {
+    state.relayEndpoint = normalizeRelayEndpoint($("activation-relay").value);
+    $("relay-endpoint").value = state.relayEndpoint;
+    persist();
+  } catch (error) {
+    $("activation-feedback").textContent = error.message;
+    return;
+  }
   if (!passphrase) {
     $("activation-feedback").textContent = "Enter a Secure Cards passphrase to encrypt or unlock the key.";
     return;
@@ -3090,7 +3134,7 @@ $("activate-brain").addEventListener("click", async () => {
   $("activation-feedback").textContent = `Testing ${DEFAULT_MODEL}...`;
   $("activate-brain").disabled = true;
   try {
-    const response = await fetch(NVIDIA_ENDPOINT, {
+    const response = await fetch(apiEndpoint("chat/completions"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -3136,10 +3180,24 @@ $("activate-brain").addEventListener("click", async () => {
     localStorage.removeItem(ACTIVATION_KEY);
     nvidiaKey = "";
     setAllBrainStatus("Locked");
-    const message = error instanceof Error ? error.message : "Unknown NVIDIA API error";
+    const message = explainFetchError(error);
     $("activation-feedback").textContent = `Brain test failed: ${message}. No bots were activated. Retry with a valid key.`;
   } finally {
     $("activate-brain").disabled = false;
+  }
+});
+
+$("save-relay-endpoint").addEventListener("click", () => {
+  try {
+    state.relayEndpoint = normalizeRelayEndpoint($("relay-endpoint").value);
+    $("activation-relay").value = state.relayEndpoint;
+    persist();
+    $("relay-feedback").textContent = state.relayEndpoint
+      ? "Relay base URL saved on this device. Brain, chat, and embedding requests will use it."
+      : "Relay cleared. Requests will go directly to NVIDIA.";
+    addActivity(state.relayEndpoint ? "Trusted relay endpoint saved locally." : "Relay endpoint cleared; NVIDIA direct endpoints selected.");
+  } catch (error) {
+    $("relay-feedback").textContent = error.message;
   }
 });
 
@@ -3188,7 +3246,7 @@ $("test-brain").addEventListener("click", async () => {
   }
   $("brain-feedback").textContent = `Testing ${selectedModel}...`;
   try {
-    const response = await fetch(NVIDIA_ENDPOINT, {
+    const response = await fetch(apiEndpoint("chat/completions"), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -3215,7 +3273,7 @@ $("test-brain").addEventListener("click", async () => {
     localStorage.removeItem(ACTIVATION_KEY);
     setAllBrainStatus("Failed");
     applyActivationGate();
-    $("brain-feedback").textContent = `Failed - ${selectedModel}: ${error.message}. No AI response was generated.`;
+    $("brain-feedback").textContent = `Failed - ${selectedModel}: ${explainFetchError(error)}. No AI response was generated.`;
   }
 });
 

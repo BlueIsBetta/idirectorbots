@@ -20,7 +20,9 @@
       <input id="activation-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your own NVIDIA API key">
       <label for="activation-passphrase">Create or unlock the Secure Cards passphrase</label>
       <input id="activation-passphrase" type="password" autocomplete="new-password" placeholder="Passphrase used to encrypt this key on device">
-      <p class="muted">The API key is encrypted with WebCrypto and stored in IndexedDB on this device. It is sent only to NVIDIA's endpoint, never committed or logged.</p>
+      <label for="activation-relay">Optional trusted relay base URL</label>
+      <input id="activation-relay" type="url" autocomplete="url" placeholder="https://relay.example/v1">
+      <p class="muted">The API key is encrypted with WebCrypto in IndexedDB. Without a relay, requests go directly to NVIDIA. With a relay, the browser sends the key to that relay to forward to NVIDIA; use only a relay you control and trust. This app never logs the key.</p>
       <button id="activate-brain" type="button">Test brain and activate</button>
       <p class="feedback" id="activation-feedback" role="status" aria-live="polite"></p>
     </div>
@@ -89,7 +91,13 @@
           <button id="save-brain-key" type="button">Encrypt key in vault</button>
           <button class="danger secondary" id="remove-brain-key" type="button">Remove key</button>
         </div>
-        <p class="muted">The key is encrypted in IndexedDB on this device, never committed or logged, and sent only to the NVIDIA endpoint while the brain is unlocked. Unlock Secure Cards before replacing a saved key.</p>
+        <p class="muted">The key is encrypted in IndexedDB on this device, never committed or logged by this app. Requests go directly to NVIDIA unless a trusted relay is configured; a relay receives the key in transit and must forward it without logging or storing it. Unlock Secure Cards before replacing a saved key.</p>
+        <label for="relay-endpoint">Optional trusted OpenAI-compatible relay base URL</label>
+        <div class="inline-form">
+          <input id="relay-endpoint" type="url" autocomplete="url" placeholder="https://relay.example/v1">
+          <button id="save-relay-endpoint" type="button">Save relay</button>
+        </div>
+        <p class="feedback" id="relay-feedback" role="status" aria-live="polite"></p>
         <div class="brain-controls">
           <label for="brain-model">Model
             <select id="brain-model">

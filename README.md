@@ -25,7 +25,16 @@ Open `http://localhost:8000/`. First run opens Brain Activation. Paste your NVID
 
 `bot.html` is the accessible shell and panels, `bot.css` contains the responsive card UI and motion rules, and `bot.js` owns local state, API calls, IndexedDB, encryption, tool execution, and rendering. Dynamic user/model/catalog values are inserted as text nodes, never HTML. `manifest.webmanifest` and `sw.js` provide an offline UI shell only; bot work still requires activation and an online NVIDIA request.
 
-Current seats: Finn (Builder), Maya (Spec), Devon (QA), Operator (Approver), Ivy (Art Director), Leo (Motion Designer), Aria (Accessibility Designer), and Nova (UI Engineer). Handoffs move task state and context; parallel task cards remain independently addressable.
+Current seats: Finn (Builder), Maya (Spec), Devon (QA), Operator (Approver), Ivy (Art Director), Leo (Motion Designer), Aria (Accessibility Designer), Nova (UI Engineer), Priya (Data Engineer), Owen (Researcher), and Zoe (Security Reviewer). Handoffs move task state and context; parallel task cards remain independently addressable.
+
+## Database, knowledge retrieval, and feedback
+
+- IndexedDB schema version 2 keeps the existing `fs` and encrypted `vault` stores and adds structured `bots`, `tasks`, `files`, `memory`, `routines`, `triggers`, `connectors`, `skills`, `activity`, `evals`, `feedback`, `chunks`, `vectors`, and `meta` collections. State is mirrored locally; vector/chunk records are not overwritten by routine state sync. The Database panel reports counts and allows browsing non-vault collections.
+- Knowledge indexing and semantic search use NVIDIA's OpenAI-compatible embeddings endpoint `https://integrate.api.nvidia.com/v1/embeddings` with `nvidia/nv-embedqa-e5-v5`. The brain must be activated. The Director must check the explicit consent control before sending document content or a search query to NVIDIA. The app can index pasted documents or eligible text files, memory records, and local skill-catalog metadata; it never fetches or executes external skill instructions. It stores returned vectors and text chunks in IndexedDB and uses cosine similarity plus keyword overlap for retrieval; citations include source, chunk, and score. Per-bot scopes include shared-team results.
+- Embeddings are never fabricated. The local retrieval benchmark uses a small deterministic vector fixture and labels all results `bench`; it does not call NVIDIA and does not represent actual semantic embedding quality. Re-indexing requires a new consent action. Forget removes source chunks and vectors from this device.
+- Supabase/Postgres settings are stored only as configuration and always display **not connected**. No Supabase credentials are sent or any remote database operation simulated.
+- Feedback records and approval outcomes can be exported as JSONL. Proposed seat-training, skill-assignment, or routing changes remain pending until Director approval. The prior setting is retained for rollback. This is feedback-driven configuration, **not reinforcement learning or true RL**; no model weights are trained.
+- Workspace backup includes feedback, configuration, local knowledge chunks/vectors, browser files, and the encrypted vault blob only. NVIDIA keys and chat transcripts are excluded; vault plaintext is never exported.
 
 ## Art direction
 
@@ -45,7 +54,7 @@ Listings below were supplied as verified on skills.sh by Billy. Listing verifica
 |---|---|---|---|---|
 | `find-skills` | skills.sh — `vercel-labs/skills` | Discover task-relevant skills | Maya, Finn | Listing verified by Billy; no package executed |
 | `agent-browser` | skills.sh — `vercel-labs/agent-browser` | Browser session evidence | Devon, Aria | Listing verified; app uses Playwright only in development |
-| `research` | skills.sh — `mattpocock/skills` | Source gathering | Maya, Ivy | Listing verified; live fetch limited by CORS |
+| `research` | skills.sh — `mattpocock/skills` | Source gathering | Owen, Maya, Ivy | Listing verified; live fetch limited by CORS |
 | `handoff` | skills.sh — `mattpocock/skills` | Context transfer | Operator, Maya, Finn | Listing verified; local handoff implementation |
 | `triage` | skills.sh — `mattpocock/skills` | Classify and route work | Maya | Listing verified |
 | `implement` | skills.sh — `mattpocock/skills` | Code implementation | Finn, Nova | Listing verified |
@@ -58,7 +67,7 @@ Listings below were supplied as verified on skills.sh by Billy. Listing verifica
 | `ui-ux-pro-max` | skills.sh listing | UI/UX quality guidance | Ivy, Aria | Listing verified by Billy; repository attribution not independently recorded |
 | `systematic-debugging` | skills.sh — `obra/superpowers` | Evidence-based diagnosis | Devon, Finn | Listing verified |
 | `brainstorming` | skills.sh — `obra/superpowers` | Explore options | Maya, Ivy | Listing verified |
-| `supabase-postgres-best-practices` | skills.sh — `supabase/agent-skills` | PostgreSQL/Supabase practices | Finn, Devon | Listing verified; no Supabase backend |
+| `supabase-postgres-best-practices` | skills.sh — `supabase/agent-skills` | PostgreSQL/Supabase practices | Priya, Finn, Devon | Listing verified; connector remains not connected |
 | `lark-doc` | skills.sh — `larksuite/cli` | Lark document operations | Maya, Operator | Listing verified |
 | `lark-workflow-meeting-summary` | skills.sh — `larksuite/cli` | Meeting workflow summaries | Maya, Operator | Listing verified |
 | `skill-creator` | skills.sh — `anthropics/skills` | Skill creation | Maya | Listing verified |
@@ -68,6 +77,8 @@ Listings below were supplied as verified on skills.sh by Billy. Listing verifica
 | `exact_artifact_publication_proof` | Jewel/Copilot coverage (not skills.sh) | Publication evidence | Operator, Devon | Local design label; no external skill |
 | `tasteful_surface_builds` | Jewel/Copilot coverage (not skills.sh) | Visual quality review | Ivy, Leo, Nova | Local design label; no external skill |
 | `target_device_proof` | Jewel/Copilot coverage (not skills.sh) | Responsive device verification | Aria, Leo | Local design label; no external skill |
+| `rag-indexing-safety` | Jewel/Copilot coverage (not skills.sh) | Consent, chunk provenance, retrieval and forget checks | Priya, Owen, Zoe | No RAG skill listing verified; implemented locally |
+| `data-security-review` | Jewel/Copilot coverage (not skills.sh) | Browser-local data and secret handling review | Zoe | No security skill listing verified; implemented locally |
 
 No separate verified skills were provided for NVIDIA/Nemotron architecture, WebCrypto review, OAuth, filesystem adapters, evaluation methodology, voice, or cost control. Those are implemented or documented as local Copilot/Jewel-owned code, not represented as skills.sh packages. No separate 3D/WebGL, animation, typography, color, or accessibility skill was added beyond the verified design listings above.
 

@@ -6,6 +6,7 @@
   <title>iDIRECTOR - Bot Command Studio</title>
   <meta name="description" content="DIRECT THE TEAM. BUILD THE THING. iDIRECTOR by Billy Fouts.">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon.ico" sizes="any">
   <link rel="stylesheet" href="bot.css">
   <link rel="manifest" href="manifest.webmanifest">
 </head>
@@ -56,7 +57,10 @@
       <a class="nav-link" href="#research-section"><span aria-hidden="true">09</span> Research</a>
       <a class="nav-link" href="#policy-section"><span aria-hidden="true">10</span> Policies</a>
       <a class="nav-link" href="#evaluation-section"><span aria-hidden="true">11</span> Evaluate</a>
-      <a class="nav-link" href="#activity-section"><span aria-hidden="true">12</span> Activity</a>
+      <a class="nav-link" href="#database-section"><span aria-hidden="true">12</span> Database</a>
+      <a class="nav-link" href="#knowledge-section"><span aria-hidden="true">13</span> Knowledge</a>
+      <a class="nav-link" href="#feedback-section"><span aria-hidden="true">14</span> Feedback</a>
+      <a class="nav-link" href="#activity-section"><span aria-hidden="true">15</span> Activity</a>
     </nav>
     <p class="creator">By Billy Fouts<br>Creator of iDIRECTOR</p>
   </aside>
@@ -192,6 +196,9 @@
               <option value="leo">Leo</option>
               <option value="aria">Aria</option>
               <option value="nova">Nova</option>
+              <option value="priya">Priya</option>
+              <option value="owen">Owen</option>
+              <option value="zoe">Zoe</option>
             </select>
           </label>
           <label for="fs-folder">New folder
@@ -297,6 +304,9 @@
             <option value="leo">Leo</option>
             <option value="aria">Aria</option>
             <option value="nova">Nova</option>
+            <option value="priya">Priya</option>
+            <option value="owen">Owen</option>
+            <option value="zoe">Zoe</option>
           </select>
           <label for="memory-text">Add memory</label>
           <input id="memory-text" placeholder="Fact or preference">
@@ -358,6 +368,63 @@
     <section id="policy-section" aria-labelledby="policy-heading">
       <div class="section-heading"><div><p class="eyebrow">Permission policy</p><h2 id="policy-heading">Bot tool policies</h2></div></div>
       <div class="panel"><div id="policy-grid" class="policy-grid"></div><div id="tool-approval-cards" class="tool-approval-cards"></div></div>
+    </section>
+    <section id="database-section" aria-labelledby="database-heading">
+      <div class="section-heading"><div><p class="eyebrow">Versioned IndexedDB</p><h2 id="database-heading">Workspace database</h2></div></div>
+      <div class="panel">
+        <p class="muted">Collections are stored on this device. Supabase/Postgres settings are configuration only; no remote connection is established.</p>
+        <label for="supabase-url">Supabase project URL (not connected)</label>
+        <div class="inline-form"><input id="supabase-url" type="url" placeholder="https://project.supabase.co"><button id="save-database-settings" type="button">Save settings</button></div>
+        <button class="secondary" id="database-vault-link" type="button">Manage credentials in Secure Cards</button>
+        <p id="database-status" class="feedback" role="status" aria-live="polite">Checking local database…</p>
+        <div id="database-collections" class="database-collections"></div>
+        <pre id="database-records" class="database-records" aria-live="polite"></pre>
+      </div>
+    </section>
+    <section id="knowledge-section" aria-labelledby="knowledge-heading">
+      <div class="section-heading"><div><p class="eyebrow">NVIDIA embeddings + local retrieval</p><h2 id="knowledge-heading">Knowledge base</h2></div></div>
+      <div class="panel">
+        <p class="muted">Model: <code>nvidia/nv-embedqa-e5-v5</code>. Indexing and search send the selected text/query to NVIDIA only after you check consent. No local or fabricated embeddings are used here.</p>
+        <label for="knowledge-scope">Knowledge scope</label>
+        <select id="knowledge-scope"><option value="team">Shared team</option></select>
+        <label for="knowledge-source">Source name</label>
+        <input id="knowledge-source" placeholder="Document name or URL">
+        <label for="knowledge-content">Document text to index</label>
+        <textarea id="knowledge-content" rows="5" placeholder="Paste text you want indexed"></textarea>
+        <label class="approval-grant" for="knowledge-consent"><input id="knowledge-consent" type="checkbox"> I approve sending the selected document, search query, or chosen local files/memory/catalog text to NVIDIA for embeddings.</label>
+        <div class="card-actions">
+          <button id="knowledge-index" type="button">Index document</button>
+          <button class="secondary" id="knowledge-index-local" type="button">Index eligible local files, memory, and skill catalog</button>
+          <button class="secondary" id="knowledge-reindex" type="button">Re-index saved sources</button>
+          <button class="secondary" id="knowledge-bench" type="button">Run local retrieval benchmark</button>
+        </div>
+        <label for="knowledge-query">Search indexed knowledge</label>
+        <div class="inline-form"><input id="knowledge-query" placeholder="Question or search terms"><button id="knowledge-search" type="button">Search</button></div>
+        <p id="knowledge-status" class="feedback" role="status" aria-live="polite">Activation required.</p>
+        <div id="knowledge-results" class="knowledge-results"></div>
+        <div id="knowledge-sources" class="knowledge-sources"></div>
+      </div>
+    </section>
+    <section id="feedback-section" aria-labelledby="feedback-heading">
+      <div class="section-heading"><div><p class="eyebrow">Director-reviewed improvement</p><h2 id="feedback-heading">Feedback learning</h2></div></div>
+      <div class="panel">
+        <p class="muted">This is feedback-driven prompt/skill/routing configuration, not reinforcement learning. Nothing changes until approved; applied changes can be rolled back.</p>
+        <label for="feedback-bot">Bot</label><select id="feedback-bot"></select>
+        <label for="feedback-text">Feedback or correction</label><textarea id="feedback-text" rows="3" placeholder="What should improve?"></textarea>
+        <label for="feedback-rating">Outcome</label>
+        <select id="feedback-rating"><option value="correction">Correction</option><option value="positive">Helpful</option><option value="negative">Needs improvement</option><option value="approval-outcome">Approval outcome</option></select>
+        <button id="save-feedback" type="button">Save feedback</button>
+        <button id="export-feedback" class="secondary" type="button">Export feedback JSONL</button>
+        <div id="feedback-records" class="feedback-records"></div>
+        <h3>Proposed configuration change</h3>
+        <label for="change-bot">Seat</label><select id="change-bot"></select>
+        <label for="change-type">Change type</label>
+        <select id="change-type"><option value="training">Seat training</option><option value="skill">Skill assignment (enter exact skill ID)</option><option value="routing">Routing instruction</option></select>
+        <label for="learned-change">Describe a prompt, skill, or routing change</label>
+        <textarea id="learned-change" rows="3" placeholder="Describe the exact change to review"></textarea>
+        <button id="propose-change" type="button">Propose change</button>
+        <div id="learned-changes" class="learned-changes"></div>
+      </div>
     </section>
     <section id="backup-section" aria-labelledby="backup-heading">
       <div class="section-heading"><div><p class="eyebrow">Workspace portability</p><h2 id="backup-heading">Backup and restore</h2></div></div>

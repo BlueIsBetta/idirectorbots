@@ -6,7 +6,12 @@ const NVIDIA_KEY_KEY = "idirectorbot-nvidia-key-v1";
 const NVIDIA_MODEL_KEY = "idirectorbot-nvidia-model-v1";
 const ACTIVATION_KEY = "idirectorbot-brain-activated-v1";
 const NVIDIA_ENDPOINT = "https://integrate.api.nvidia.com/v1/chat/completions";
+const NVIDIA_EMBEDDINGS_ENDPOINT = "https://integrate.api.nvidia.com/v1/embeddings";
 const DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl-120b-a12b";
+const EMBEDDING_MODEL = "nvidia/nv-embedqa-e5-v5";
+const DB_NAME = "idirectorbots-workspace-v1";
+const DB_VERSION = 2;
+const DB_COLLECTIONS = ["bots", "tasks", "files", "memory", "routines", "triggers", "connectors", "skills", "activity", "evals", "feedback", "chunks", "vectors", "vault", "meta"];
 const APPROVAL_LIFETIME_MS = 10 * 60 * 1000;
 
 const $ = (id) => document.getElementById(id);
@@ -46,7 +51,10 @@ const defaultState = () => ({
     { id: "ivy", name: "Ivy", role: "Art Director", avatar: "IV", status: "Locked", task: "Waiting for brain activation", skills: ["frontend-design", "ui-ux-pro-max", "tasteful_surface_builds"], brainStatus: "Locked", chat: [], context: [], memory: [], training: getDefaultTraining("Ivy", "Art Director") },
     { id: "leo", name: "Leo", role: "Motion Designer", avatar: "LE", status: "Locked", task: "Waiting for brain activation", skills: ["frontend-design", "target_device_proof"], brainStatus: "Locked", chat: [], context: [], memory: [], training: getDefaultTraining("Leo", "Motion Designer") },
     { id: "aria", name: "Aria", role: "Accessibility Designer", avatar: "AR", status: "Locked", task: "Waiting for brain activation", skills: ["web-design-guidelines", "ui-ux-pro-max"], brainStatus: "Locked", chat: [], context: [], memory: [], training: getDefaultTraining("Aria", "Accessibility Designer") },
-    { id: "nova", name: "Nova", role: "UI Engineer", avatar: "NO", status: "Locked", task: "Waiting for brain activation", skills: ["frontend-design", "vercel-react-best-practices", "tasteful_surface_builds"], brainStatus: "Locked", chat: [], context: [], memory: [], training: getDefaultTraining("Nova", "UI Engineer") }
+    { id: "nova", name: "Nova", role: "UI Engineer", avatar: "NO", status: "Locked", task: "Waiting for brain activation", skills: ["frontend-design", "vercel-react-best-practices", "tasteful_surface_builds"], brainStatus: "Locked", chat: [], context: [], memory: [], training: getDefaultTraining("Nova", "UI Engineer") },
+    { id: "priya", name: "Priya", role: "Data Engineer", avatar: "PR", status: "Locked", task: "Waiting for brain activation", skills: ["supabase-postgres-best-practices", "rag-indexing-safety"], brainStatus: "Locked", chat: [], context: [], memory: [], training: getDefaultTraining("Priya", "Data Engineer") },
+    { id: "owen", name: "Owen", role: "Researcher", avatar: "OW", status: "Locked", task: "Waiting for brain activation", skills: ["research", "rag-indexing-safety"], brainStatus: "Locked", chat: [], context: [], memory: [], training: getDefaultTraining("Owen", "Researcher") },
+    { id: "zoe", name: "Zoe", role: "Security Reviewer", avatar: "ZO", status: "Locked", task: "Waiting for brain activation", skills: ["systematic-debugging", "data-security-review"], brainStatus: "Locked", chat: [], context: [], memory: [], training: getDefaultTraining("Zoe", "Security Reviewer") }
   ],
   workflows: [],
   tools: [
@@ -88,7 +96,9 @@ const defaultState = () => ({
     "delivery_intake_negative_proof",
     "exact_artifact_publication_proof",
     "tasteful_surface_builds",
-    "target_device_proof"
+    "target_device_proof",
+    "rag-indexing-safety",
+    "data-security-review"
   ].map((name) => ({
     id: name,
     name,
@@ -97,7 +107,8 @@ const defaultState = () => ({
     enabled: false,
     assignedBotIds: getSkillMeta(name).seats.map((seat) => ({
       Finn: "finn", Maya: "maya", Devon: "devon", Operator: "operator",
-      Ivy: "ivy", Leo: "leo", Aria: "aria", Nova: "nova"
+      Ivy: "ivy", Leo: "leo", Aria: "aria", Nova: "nova",
+      Priya: "priya", Owen: "owen", Zoe: "zoe"
     }[seat])).filter(Boolean)
   })),
   routines: [],
@@ -106,6 +117,9 @@ const defaultState = () => ({
   teamMemory: [],
   usage: { requests: 0, estimatedTokens: 0, budget: 50000, perBot: {}, perTask: {} },
   evaluations: [],
+  feedback: [],
+  learnedChanges: [],
+  databaseSettings: { supabaseUrl: "", status: "not-connected" },
   jobs: [],
   notifications: [],
   policies: [],
@@ -128,6 +142,11 @@ let vaultCards = [];
 let vaultEditingId = null;
 let vaultAutoLockTimer = null;
 let lastToolCalls = [];
+let dbSyncTimer = null;
+let dbSyncRunning = false;
+let dbSyncAgain = false;
+let workspaceDbPromise = null;
+let knowledgeSearchResults = [];
 
 try {
   localStorage.removeItem(NVIDIA_KEY_KEY);
@@ -198,7 +217,9 @@ function getSkillMeta(name) {
     "delivery_intake_negative_proof",
     "exact_artifact_publication_proof",
     "tasteful_surface_builds",
-    "target_device_proof"
+    "target_device_proof",
+    "rag-indexing-safety",
+    "data-security-review"
   ]);
   const purposes = {
     "find-skills": "Discover and verify skills for a task.",
@@ -225,7 +246,9 @@ function getSkillMeta(name) {
     "delivery_intake_negative_proof": "Jewel intake and negative-evidence review.",
     "exact_artifact_publication_proof": "Jewel publication and artifact verification.",
     "tasteful_surface_builds": "Jewel visual-quality review.",
-    "target_device_proof": "Jewel responsive target-device verification."
+    "target_device_proof": "Jewel responsive target-device verification.",
+    "rag-indexing-safety": "Jewel/Copilot RAG chunk provenance, consent, and retrieval checks; no skills.sh RAG listing verified.",
+    "data-security-review": "Jewel/Copilot security review for browser-local data handling; no skills.sh security listing verified."
   };
   const repos = {
     "find-skills": "vercel-labs/skills",
@@ -254,7 +277,8 @@ function getSkillMeta(name) {
     triage: ["Maya"], implement: ["Finn", "Nova"], "to-spec": ["Maya"],
     "frontend-design": ["Ivy", "Leo", "Nova"], "web-design-guidelines": ["Aria", "Ivy"],
     "vercel-react-best-practices": ["Nova", "Finn"], "systematic-debugging": ["Devon", "Finn"],
-    brainstorming: ["Maya", "Ivy"], "supabase-postgres-best-practices": ["Finn", "Devon"],
+    brainstorming: ["Maya", "Ivy"], "supabase-postgres-best-practices": ["Priya", "Finn", "Devon"],
+    "rag-indexing-safety": ["Priya", "Owen", "Zoe"], "data-security-review": ["Zoe"],
     "lark-workflow-meeting-summary": ["Maya", "Operator"], "skill-creator": ["Maya"],
     "ui-ux-pro-max": ["Ivy", "Aria"], "codebase-design": ["Finn", "Maya"], "grill-with-docs": ["Devon", "Maya"],
     canonical_browser_session: ["Devon", "Aria"], delegated_builder_proof_loop: ["Finn", "Nova"],
@@ -318,6 +342,11 @@ function loadState() {
     teamMemory: Array.isArray(saved.teamMemory) ? saved.teamMemory : [],
     usage: saved.usage && typeof saved.usage === "object" ? { ...base.usage, ...saved.usage } : base.usage,
     evaluations: Array.isArray(saved.evaluations) ? saved.evaluations : [],
+    feedback: Array.isArray(saved.feedback) ? saved.feedback : [],
+    learnedChanges: Array.isArray(saved.learnedChanges) ? saved.learnedChanges : [],
+    databaseSettings: saved.databaseSettings && typeof saved.databaseSettings === "object"
+      ? { ...base.databaseSettings, ...saved.databaseSettings, status: "not-connected" }
+      : base.databaseSettings,
     jobs: Array.isArray(saved.jobs) ? saved.jobs.map((job) =>
       job.status === "running" ? { ...job, status: "retry", updatedAt: new Date().toISOString() } : job
     ) : [],
@@ -335,19 +364,95 @@ function loadState() {
 function persist() {
   localStorage.setItem(STATE_KEY, JSON.stringify(state));
   localStorage.setItem(LEGACY_WORKFLOWS_KEY, JSON.stringify(state.workflows));
+  if (dbSyncTimer) window.clearTimeout(dbSyncTimer);
+  dbSyncTimer = window.setTimeout(() => {
+    syncStructuredDatabase().catch((error) => {
+      const status = $("database-status");
+      if (status) status.textContent = `IndexedDB sync failed: ${error.message}`;
+    });
+  }, 100);
 }
 
 function openWorkspaceDb() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open("idirectorbots-workspace-v1", 1);
+  if (workspaceDbPromise) return workspaceDbPromise;
+  workspaceDbPromise = new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains("fs")) db.createObjectStore("fs", { keyPath: "id" });
       if (!db.objectStoreNames.contains("vault")) db.createObjectStore("vault", { keyPath: "id" });
+      DB_COLLECTIONS.forEach((name) => {
+        if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: "id" });
+      });
     };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      request.result.onversionchange = () => {
+        request.result.close();
+        workspaceDbPromise = null;
+      };
+      resolve(request.result);
+    };
+    request.onerror = () => {
+      workspaceDbPromise = null;
+      reject(request.error);
+    };
   });
+  return workspaceDbPromise;
+}
+
+async function syncStructuredDatabase() {
+  if (dbSyncRunning) {
+    dbSyncAgain = true;
+    return;
+  }
+  dbSyncRunning = true;
+  try {
+    const bots = state.bots.map(({ chat, ...bot }) => bot);
+    const files = await dbGetAll("fs");
+    const collections = {
+      bots,
+      tasks: state.jobs,
+      files,
+      memory: [
+        ...state.teamMemory.map((item) => ({ ...item, scope: "team" })),
+        ...state.bots.flatMap((bot) => (bot.memory || []).map((item) => ({ ...item, scope: bot.id })))
+      ],
+      routines: state.routines,
+      triggers: state.routines.filter((item) => item.trigger !== "manual"),
+      connectors: state.tools.map((item) => ({ ...item, status: "not-connected" })),
+      skills: state.skills,
+      activity: state.activity,
+      evals: state.evaluations,
+      feedback: state.feedback,
+      meta: [{ id: "workspace", schemaVersion: DB_VERSION, syncedAt: new Date().toISOString() }]
+    };
+    for (const [name, records] of Object.entries(collections)) {
+      const db = await openWorkspaceDb();
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(name, "readwrite");
+        const store = tx.objectStore(name);
+        store.clear();
+        records.forEach((record, index) => {
+          const value = { ...record, id: record.id || `${name}-${index}` };
+          store.put(value);
+        });
+        tx.oncomplete = resolve;
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+    const status = $("database-status");
+    if (status) status.textContent = "IndexedDB v2 synced locally. Supabase/Postgres: not connected.";
+    renderDatabase();
+  } finally {
+    dbSyncRunning = false;
+    if (dbSyncAgain) {
+      dbSyncAgain = false;
+      syncStructuredDatabase().catch((error) => {
+        const status = $("database-status");
+        if (status) status.textContent = `IndexedDB sync failed: ${error.message}`;
+      });
+    }
+  }
 }
 
 async function dbGetAll(storeName) {
@@ -388,6 +493,113 @@ async function dbDelete(storeName, id) {
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });
+}
+
+function splitKnowledgeText(text, maxLength = 1200, overlap = 120) {
+  const normalized = text.trim().replace(/\s+/g, " ");
+  const chunks = [];
+  let start = 0;
+  while (start < normalized.length) {
+    let end = Math.min(start + maxLength, normalized.length);
+    if (end < normalized.length) {
+      const boundary = normalized.lastIndexOf(" ", end);
+      if (boundary > start + Math.floor(maxLength * 0.6)) end = boundary;
+    }
+    chunks.push(normalized.slice(start, end).trim());
+    if (end >= normalized.length) break;
+    start = Math.max(start + 1, end - overlap);
+  }
+  return chunks.filter(Boolean);
+}
+
+async function requestEmbeddings(inputs, inputType) {
+  if (!nvidiaKey || localStorage.getItem(ACTIVATION_KEY) !== "true") {
+    throw new Error("Brain activation is required. No embedding request was sent.");
+  }
+  const vectors = [];
+  for (let offset = 0; offset < inputs.length; offset += 16) {
+    const batch = inputs.slice(offset, offset + 16);
+    let response;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        response = await fetch(NVIDIA_EMBEDDINGS_ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "Authorization": `Bearer ${nvidiaKey}` },
+          body: JSON.stringify({ model: EMBEDDING_MODEL, input: batch, input_type: inputType })
+        });
+        state.usage.requests += 1;
+        if (![429, 500, 502, 503, 504].includes(response.status) || attempt === 2) break;
+      } catch (error) {
+        state.usage.requests += 1;
+        if (attempt === 2) throw error;
+      }
+      persist();
+      await new Promise((resolve) => window.setTimeout(resolve, 750 * (2 ** attempt)));
+    }
+    const body = await response.text();
+    if (!response.ok) throw new Error(`NVIDIA embeddings failed (${response.status}): ${body.slice(0, 400)}`);
+    let payload;
+    try { payload = JSON.parse(body); } catch (_) { throw new Error("NVIDIA returned invalid embeddings JSON."); }
+    const items = Array.isArray(payload.data) ? payload.data : [];
+    if (items.length !== batch.length || items.some((item) => !Array.isArray(item.embedding) || !item.embedding.every(Number.isFinite))) {
+      throw new Error("NVIDIA returned an incomplete or invalid embedding response.");
+    }
+    items.sort((a, b) => a.index - b.index);
+    vectors.push(...items.map((item) => item.embedding));
+    const estimatedTokens = batch.reduce((sum, text) => sum + Math.ceil(text.length / 4), 0);
+    state.usage.estimatedTokens += estimatedTokens;
+    state.usage.perTask["Knowledge embeddings"] = (state.usage.perTask["Knowledge embeddings"] || 0) + estimatedTokens;
+    persist();
+  }
+  return vectors;
+}
+
+function cosineSimilarity(left, right) {
+  if (!Array.isArray(left) || !Array.isArray(right) || left.length !== right.length || !left.length) return 0;
+  let dot = 0;
+  let leftNorm = 0;
+  let rightNorm = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    dot += left[index] * right[index];
+    leftNorm += left[index] ** 2;
+    rightNorm += right[index] ** 2;
+  }
+  return leftNorm && rightNorm ? dot / (Math.sqrt(leftNorm) * Math.sqrt(rightNorm)) : 0;
+}
+
+function rankKnowledge(query, queryVector, candidates) {
+  const words = query.toLowerCase().split(/\W+/).filter(Boolean);
+  return candidates.map((item) => {
+    const text = item.chunk.text.toLowerCase();
+    const overlap = words.length ? words.filter((word) => text.includes(word)).length / words.length : 0;
+    const cosine = cosineSimilarity(queryVector, item.vector.values);
+    return { ...item.chunk, score: cosine * 0.75 + overlap * 0.25, sourceType: item.vector.sourceType || "nvidia" };
+  }).sort((a, b) => b.score - a.score);
+}
+
+async function saveKnowledgeSource(source, text, scope, sourceType = "nvidia") {
+  const parts = splitKnowledgeText(text);
+  if (!parts.length) throw new Error("Enter document text to index.");
+  const vectors = await requestEmbeddings(parts, "passage");
+  const sourceKey = `${scope}:${source.trim().toLowerCase()}`;
+  const oldChunks = await dbGetAll("chunks");
+  const oldVectors = await dbGetAll("vectors");
+  for (const old of oldChunks.filter((item) => item.sourceKey === sourceKey)) await dbDelete("chunks", old.id);
+  for (const old of oldVectors.filter((item) => item.sourceKey === sourceKey)) await dbDelete("vectors", old.id);
+  const timestamp = new Date().toISOString();
+  for (let index = 0; index < parts.length; index += 1) {
+    const id = `${sourceKey}:${index}`;
+    await dbPut("chunks", {
+      id, sourceKey, source, scope, chunkIndex: index, text: parts[index],
+      sourceText: index === 0 ? text : undefined,
+      createdAt: timestamp, embeddingModel: EMBEDDING_MODEL
+    });
+    await dbPut("vectors", { id, sourceKey, scope, values: vectors[index], sourceType });
+  }
+  addActivity(`Indexed ${parts.length} chunks from ${source} using ${EMBEDDING_MODEL}; document content was sent to NVIDIA with Director consent.`);
+  renderKnowledge();
+  renderDatabase();
+  return parts.length;
 }
 
 async function dbClear(storeName) {
@@ -814,6 +1026,7 @@ function renderAll() {
     : "Paste your own NVIDIA API key";
   $("brain-model").value = selectedModel;
   $("brain-model-id").textContent = selectedModel;
+  populateBotSelectors();
   renderTeam();
   renderWorkflows();
   renderCatalog();
@@ -829,8 +1042,10 @@ function renderAll() {
   renderUsage();
   renderNotifications();
   renderGit();
-  populateBotSelectors();
   renderVaultCards();
+  renderDatabase();
+  renderKnowledge();
+  renderFeedback();
   $("voice-output").checked = localStorage.getItem("idirectorbot-voice-output-v1") === "true";
   persist();
 }
@@ -994,7 +1209,7 @@ function notify(text) {
 }
 
 function populateBotSelectors() {
-  ["queue-bot", "vault-request-bot"].forEach((id) => {
+  ["queue-bot", "vault-request-bot", "feedback-bot", "change-bot"].forEach((id) => {
     const select = $(id);
     const selected = select.value;
     clearChildren(select);
@@ -1004,6 +1219,125 @@ function populateBotSelectors() {
       select.appendChild(option);
     });
     if (state.bots.some((bot) => bot.id === selected)) select.value = selected;
+  });
+  const knowledgeScope = $("knowledge-scope");
+  if (knowledgeScope) {
+    const selected = knowledgeScope.value || "team";
+    clearChildren(knowledgeScope);
+    [["team", "Shared team"], ...state.bots.map((bot) => [bot.id, bot.name])].forEach(([value, label]) => {
+      const option = el("option", "", label);
+      option.value = value;
+      knowledgeScope.appendChild(option);
+    });
+    knowledgeScope.value = selected;
+  }
+}
+
+async function renderDatabase() {
+  const root = $("database-collections");
+  if (!root) return;
+  $("supabase-url").value = state.databaseSettings.supabaseUrl || "";
+  clearChildren(root);
+  const names = DB_COLLECTIONS;
+  try {
+    const counts = await Promise.all(names.map(async (name) => [name, (await dbGetAll(name)).length]));
+    counts.forEach(([name, count]) => {
+      const card = name === "vault" ? el("div", "database-collection") : el("button", "database-collection", "");
+      if (name !== "vault") {
+        card.type = "button";
+        card.dataset.dbView = name;
+        card.setAttribute("aria-label", `Browse ${name} collection, ${count} records`);
+      } else {
+        card.setAttribute("aria-label", `Encrypted vault collection, ${count} records; browsing disabled`);
+      }
+      card.append(el("strong", "", name), el("span", "", `${count} records`));
+      root.appendChild(card);
+    });
+  } catch (error) {
+    $("database-status").textContent = `IndexedDB unavailable: ${error.message}`;
+  }
+}
+
+async function renderKnowledge() {
+  const root = $("knowledge-sources");
+  if (!root) return;
+  clearChildren(root);
+  try {
+    const scope = $("knowledge-scope").value;
+    const chunks = (await dbGetAll("chunks")).filter((item) => item.scope === scope || (scope !== "team" && item.scope === "team"));
+    if (!chunks.length) root.appendChild(el("p", "muted", "No indexed sources in this scope."));
+    chunks.forEach((chunk) => {
+      const row = el("div", "knowledge-result");
+      row.appendChild(el("strong", "", chunk.source));
+      row.appendChild(el("small", "", `${chunk.chunkIndex + 1} · ${new Date(chunk.createdAt).toLocaleString()} · ${chunk.embeddingModel}`));
+      const forget = el("button", "danger secondary", "Forget source");
+      forget.type = "button";
+      forget.dataset.knowledgeForget = chunk.sourceKey;
+      forget.setAttribute("aria-label", `Forget indexed source ${chunk.source}`);
+      row.appendChild(forget);
+      root.appendChild(row);
+    });
+  } catch (error) {
+    $("knowledge-status").textContent = `Could not read local knowledge: ${error.message}`;
+  }
+}
+
+function renderKnowledgeResults() {
+  const root = $("knowledge-results");
+  clearChildren(root);
+  if (!knowledgeSearchResults.length) {
+    root.appendChild(el("p", "muted", "No search results."));
+    return;
+  }
+  knowledgeSearchResults.forEach((result) => {
+    const card = el("article", "knowledge-result");
+    card.appendChild(el("strong", "", result.source));
+    card.appendChild(el("small", "", `Chunk ${result.chunkIndex + 1} · score ${result.score.toFixed(3)} · ${result.sourceType}`));
+    card.appendChild(el("p", "", result.text));
+    root.appendChild(card);
+  });
+}
+
+function renderFeedback() {
+  const records = $("feedback-records");
+  const changes = $("learned-changes");
+  if (!records || !changes) return;
+  clearChildren(records);
+  clearChildren(changes);
+  if (!state.feedback.length) records.appendChild(el("p", "muted", "No feedback saved."));
+  state.feedback.slice().reverse().forEach((item) => {
+    const card = el("article", "feedback-record");
+    const bot = state.bots.find((candidate) => candidate.id === item.botId)?.name || "Team";
+    card.append(el("strong", "", `${bot} · ${item.rating || "correction"}`),
+      el("small", "", new Date(item.createdAt).toLocaleString()),
+      el("p", "", item.text));
+    records.appendChild(card);
+  });
+  if (!state.learnedChanges.length) changes.appendChild(el("p", "muted", "No proposed changes."));
+  state.learnedChanges.slice().reverse().forEach((change) => {
+    const card = el("article", "learned-change");
+    const botName = state.bots.find((bot) => bot.id === change.botId)?.name || "Unknown seat";
+    card.append(el("strong", "", `${botName} · ${change.type} · ${change.status}`),
+      el("small", "", new Date(change.createdAt).toLocaleString()),
+      el("p", "", change.description));
+    if (change.status === "proposed") {
+      const actions = el("div", "card-actions");
+      const approve = el("button", "", "Approve and apply");
+      approve.type = "button";
+      approve.dataset.changeApprove = change.id;
+      const reject = el("button", "danger secondary", "Reject");
+      reject.type = "button";
+      reject.dataset.changeReject = change.id;
+      actions.append(approve, reject);
+      card.appendChild(actions);
+    }
+    if (change.status === "approved") {
+      const rollback = el("button", "secondary", "Roll back");
+      rollback.type = "button";
+      rollback.dataset.changeRollback = change.id;
+      card.appendChild(rollback);
+    }
+    changes.appendChild(card);
   });
 }
 
@@ -1995,10 +2329,316 @@ $("budget-approval").addEventListener("click", (event) => {
   form.requestSubmit();
 });
 
+$("save-database-settings").addEventListener("click", () => {
+  const url = $("supabase-url").value.trim();
+  if (url && !/^https:\/\/[^/]+/i.test(url)) {
+    $("database-status").textContent = "Enter an HTTPS Supabase project URL. No connection was attempted.";
+    return;
+  }
+  state.databaseSettings = { supabaseUrl: url, status: "not-connected" };
+  addActivity("Supabase/Postgres settings saved locally; no remote connection was made.");
+  $("database-status").textContent = url ? "Settings saved. Supabase/Postgres is not connected." : "No Supabase project configured; not connected.";
+  persist();
+});
+$("database-vault-link").addEventListener("click", () => $("vault-section").scrollIntoView({ behavior: "smooth" }));
+
+$("database-collections").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-db-view]");
+  if (!button) return;
+  try {
+    const records = await dbGetAll(button.dataset.dbView);
+    $("database-records").textContent = JSON.stringify(records.slice(0, 100), null, 2);
+    if (records.length > 100) $("database-records").textContent += `\nShowing first 100 of ${records.length} records.`;
+  } catch (error) {
+    $("database-records").textContent = `Could not browse collection: ${error.message}`;
+  }
+});
+
+$("knowledge-index").addEventListener("click", async () => {
+  if (!nvidiaKey || localStorage.getItem(ACTIVATION_KEY) !== "true") {
+    $("knowledge-status").textContent = "Activation required. No document text was sent.";
+    return;
+  }
+  const consent = $("knowledge-consent");
+  if (!consent.checked) {
+    $("knowledge-status").textContent = "Consent is required before document content is sent to NVIDIA.";
+    return;
+  }
+  const source = $("knowledge-source").value.trim();
+  const text = $("knowledge-content").value.trim();
+  if (!source || !text) {
+    $("knowledge-status").textContent = "Enter a source name and document text.";
+    return;
+  }
+  consent.checked = false;
+  $("knowledge-status").textContent = "Sending opted-in document content to NVIDIA for embeddings…";
+  try {
+    const count = await saveKnowledgeSource(source, text, $("knowledge-scope").value);
+    $("knowledge-status").textContent = `Indexed ${count} chunks with ${EMBEDDING_MODEL}.`;
+  } catch (error) {
+    $("knowledge-status").textContent = error.message;
+  }
+});
+
+$("knowledge-index-local").addEventListener("click", async () => {
+  if (!nvidiaKey || localStorage.getItem(ACTIVATION_KEY) !== "true") {
+    $("knowledge-status").textContent = "Activation required. No local content was sent.";
+    return;
+  }
+  const consent = $("knowledge-consent");
+  if (!consent.checked) {
+    $("knowledge-status").textContent = "Check consent before sending chosen local content to NVIDIA.";
+    return;
+  }
+  consent.checked = false;
+  const scope = $("knowledge-scope").value;
+  $("knowledge-status").textContent = "Preparing eligible local text for NVIDIA embeddings…";
+  try {
+    const [files, scopeMemory] = await Promise.all([dbGetAll("fs"), Promise.resolve([
+      ...state.teamMemory.map((item) => ({ ...item, scope: "team" })),
+      ...state.bots.flatMap((bot) => (bot.memory || []).map((item) => ({ ...item, scope: bot.id })))
+    ])]);
+    const selectedScopes = scope === "team" ? new Set(["team"]) : new Set(["team", scope]);
+    const sources = files
+      .filter((file) => file.type === "file" && file.encoding !== "base64" && typeof file.content === "string" && selectedScopes.has(file.scope))
+      .map((file) => ({ source: `drive:${file.scope}/${file.name}`, scope, text: file.content }));
+    scopeMemory.filter((item) => selectedScopes.has(item.scope)).forEach((item) => {
+      sources.push({ source: `memory:${item.scope}/${item.id}`, scope, text: item.text });
+    });
+    const skillList = scope === "team"
+      ? state.skills
+      : state.skills.filter((skill) => skill.assignedBotIds.includes(scope));
+    skillList.forEach((skill) => {
+      sources.push({
+        source: `skill-catalog:${skill.id}`,
+        scope,
+        text: `${skill.name}. Purpose: ${getSkillMeta(skill.id).purpose} Source: ${skill.source}. This is local catalog metadata, not downloaded skill instructions.`
+      });
+    });
+    const eligible = sources.filter((source) => source.text.trim());
+    if (!eligible.length) throw new Error("No eligible text files, memory records, or skill catalog metadata in this scope.");
+    let total = 0;
+    for (const source of eligible) total += await saveKnowledgeSource(source.source, source.text, source.scope);
+    $("knowledge-status").textContent = `Indexed ${eligible.length} local sources (${total} chunks). Skill entries contain catalog metadata only.`;
+  } catch (error) {
+    $("knowledge-status").textContent = error.message;
+  }
+});
+
+$("knowledge-reindex").addEventListener("click", async () => {
+  if (!nvidiaKey || localStorage.getItem(ACTIVATION_KEY) !== "true") {
+    $("knowledge-status").textContent = "Activation required. No saved content was sent.";
+    return;
+  }
+  const consent = $("knowledge-consent");
+  if (!consent.checked) {
+    $("knowledge-status").textContent = "Check consent to re-send all saved source content to NVIDIA.";
+    return;
+  }
+  consent.checked = false;
+  $("knowledge-status").textContent = "Re-indexing saved sources…";
+  try {
+    const chunks = await dbGetAll("chunks");
+    const sources = new Map();
+    chunks.forEach((chunk) => {
+      if (chunk.chunkIndex === 0 && chunk.sourceText) sources.set(chunk.sourceKey, chunk);
+    });
+    if (!sources.size) throw new Error("No saved source text is available to re-index.");
+    let total = 0;
+    for (const source of sources.values()) {
+      total += await saveKnowledgeSource(source.source, source.sourceText, source.scope);
+    }
+    $("knowledge-status").textContent = `Re-indexed ${sources.size} sources (${total} chunks).`;
+  } catch (error) {
+    $("knowledge-status").textContent = error.message;
+  }
+});
+
+$("knowledge-search").addEventListener("click", async () => {
+  const query = $("knowledge-query").value.trim();
+  const consent = $("knowledge-consent");
+  if (!nvidiaKey || localStorage.getItem(ACTIVATION_KEY) !== "true") {
+    $("knowledge-status").textContent = "Activation required. No query was sent.";
+    return;
+  }
+  if (!query) {
+    $("knowledge-status").textContent = "Enter a search query.";
+    $("knowledge-query").focus();
+    return;
+  }
+  if (!consent.checked) {
+    $("knowledge-status").textContent = "Consent is required before the search query is sent to NVIDIA.";
+    return;
+  }
+  consent.checked = false;
+  $("knowledge-status").textContent = "Embedding the opted-in query with NVIDIA…";
+  try {
+    const [queryVector] = await requestEmbeddings([query], "query");
+    const scope = $("knowledge-scope").value;
+    const chunks = (await dbGetAll("chunks")).filter((item) => item.scope === scope || (scope !== "team" && item.scope === "team"));
+    const vectorRecords = await dbGetAll("vectors");
+    const vectorsById = new Map(vectorRecords.map((item) => [item.id, item]));
+    const candidates = chunks.map((chunk) => ({ chunk, vector: vectorsById.get(chunk.id) })).filter((item) => item.vector?.sourceType !== "bench" && item.vector?.values);
+    knowledgeSearchResults = rankKnowledge(query, queryVector, candidates).slice(0, 10);
+    renderKnowledgeResults();
+    $("knowledge-status").textContent = `Found ${knowledgeSearchResults.length} local citations using ${EMBEDDING_MODEL}.`;
+    addActivity(`Knowledge search returned ${knowledgeSearchResults.length} citations; query was sent to NVIDIA with Director consent.`);
+  } catch (error) {
+    $("knowledge-status").textContent = error.message;
+    renderKnowledgeResults();
+  }
+});
+
+$("knowledge-scope").addEventListener("change", renderKnowledge);
+$("knowledge-sources").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-knowledge-forget]");
+  if (!button) return;
+  const sourceKey = button.dataset.knowledgeForget;
+  for (const [store, items] of [["chunks", await dbGetAll("chunks")], ["vectors", await dbGetAll("vectors")]]) {
+    for (const item of items.filter((record) => record.sourceKey === sourceKey)) await dbDelete(store, item.id);
+  }
+  knowledgeSearchResults = knowledgeSearchResults.filter((item) => item.sourceKey !== sourceKey);
+  addActivity("Knowledge source and embeddings forgotten from this device.");
+  $("knowledge-status").textContent = "Source forgotten.";
+  renderKnowledge();
+  renderKnowledgeResults();
+  renderDatabase();
+});
+
+$("knowledge-bench").addEventListener("click", async () => {
+  const seed = [
+    { source: "bench-database-schema", text: "Database schema versioning and IndexedDB collections.", vector: [1, 0, 0] },
+    { source: "bench-garden-notes", text: "Garden notes about flowers and watering.", vector: [0, 1, 0] }
+  ];
+  for (let index = 0; index < seed.length; index += 1) {
+    const item = seed[index];
+    const id = `bench:${item.source}:0`;
+    await dbPut("chunks", { id, sourceKey: `bench:${item.source}`, source: item.source, scope: "bench", chunkIndex: 0, text: item.text, createdAt: new Date().toISOString(), embeddingModel: "deterministic-local-bench" });
+    await dbPut("vectors", { id, sourceKey: `bench:${item.source}`, scope: "bench", values: item.vector, sourceType: "bench" });
+  }
+  const candidates = [];
+  for (const item of seed) {
+    const id = `bench:${item.source}:0`;
+    candidates.push({ chunk: await dbGet("chunks", id), vector: await dbGet("vectors", id) });
+  }
+  const results = rankKnowledge("database schema", [1, 0, 0], candidates);
+  knowledgeSearchResults = results;
+  renderKnowledgeResults();
+  const passed = results[0]?.source === "bench-database-schema" && results[0]?.sourceType === "bench";
+  $("knowledge-status").textContent = `${passed ? "PASS" : "FAIL"} · deterministic local benchmark only; results are labeled bench, no NVIDIA request was made.`;
+  addActivity(`Deterministic local RAG benchmark ${passed ? "passed" : "failed"}; citations labeled bench.`);
+  renderDatabase();
+});
+
+$("save-feedback").addEventListener("click", () => {
+  const text = $("feedback-text").value.trim();
+  if (!text) {
+    toast("Enter feedback before saving.");
+    $("feedback-text").focus();
+    return;
+  }
+  state.feedback.push({
+    id: uid("feedback"),
+    botId: $("feedback-bot").value,
+    rating: $("feedback-rating").value,
+    text,
+    createdAt: new Date().toISOString()
+  });
+  $("feedback-text").value = "";
+  addActivity("Director feedback saved locally for review.");
+  renderFeedback();
+  persist();
+});
+
+$("export-feedback").addEventListener("click", () => {
+  const content = state.feedback.map((record) => JSON.stringify(record)).join("\n");
+  const url = URL.createObjectURL(new Blob([content], { type: "application/x-ndjson" }));
+  const link = el("a");
+  link.href = url;
+  link.download = "idirectorbots-feedback.jsonl";
+  link.click();
+  URL.revokeObjectURL(url);
+  addActivity("Feedback dataset exported as JSONL.");
+});
+
+$("propose-change").addEventListener("click", () => {
+  const description = $("learned-change").value.trim();
+  if (!description) {
+    toast("Describe the proposed change first.");
+    $("learned-change").focus();
+    return;
+  }
+  state.learnedChanges.push({
+    id: uid("learned-change"),
+    botId: $("change-bot").value,
+    type: $("change-type").value,
+    description,
+    status: "proposed",
+    createdAt: new Date().toISOString()
+  });
+  $("learned-change").value = "";
+  addActivity("A feedback-driven configuration change was proposed; no behavior changed pending Director approval.");
+  renderFeedback();
+  persist();
+});
+
+$("learned-changes").addEventListener("click", (event) => {
+  const approve = event.target.closest("[data-change-approve]");
+  const reject = event.target.closest("[data-change-reject]");
+  const rollback = event.target.closest("[data-change-rollback]");
+  const item = state.learnedChanges.find((change) => change.id === (approve?.dataset.changeApprove || reject?.dataset.changeReject || rollback?.dataset.changeRollback));
+  if (!item) return;
+  const bot = state.bots.find((candidate) => candidate.id === item.botId);
+  if (approve && bot) {
+    if (item.type === "training") {
+      item.beforeValue = bot.training;
+      bot.training = `${bot.training}\nDirector-approved improvement: ${item.description}`;
+    } else if (item.type === "routing") {
+      item.beforeValue = bot.routingInstruction || "";
+      bot.routingInstruction = item.description;
+    } else {
+      const skill = state.skills.find((candidate) => candidate.id === item.description);
+      if (!skill) {
+        toast("For a skill change, enter an exact skill catalog ID.");
+        return;
+      }
+      item.skillId = skill.id;
+      item.beforeValue = skill.assignedBotIds.includes(bot.id);
+      if (!item.beforeValue) skill.assignedBotIds.push(bot.id);
+      bot.skills = [...new Set([...(bot.skills || []), skill.id])];
+    }
+    item.status = "approved";
+    item.approvedAt = new Date().toISOString();
+    state.feedback.push({ id: uid("feedback"), botId: bot.id, rating: "approval-outcome", text: `Approved configuration change: ${item.type}`, createdAt: item.approvedAt });
+    addActivity(`Director approved and applied ${item.type} change for ${bot.name}.`);
+  } else if (reject) {
+    item.status = "rejected";
+    item.rejectedAt = new Date().toISOString();
+    state.feedback.push({ id: uid("feedback"), botId: item.botId, rating: "approval-outcome", text: `Rejected configuration change: ${item.type}`, createdAt: item.rejectedAt });
+    addActivity("Director rejected a proposed configuration change; no behavior changed.");
+  } else if (rollback && bot && item.status === "approved") {
+    if (item.type === "training") bot.training = item.beforeValue;
+    if (item.type === "routing") bot.routingInstruction = item.beforeValue;
+    if (item.type === "skill") {
+      const skill = state.skills.find((candidate) => candidate.id === item.skillId);
+      if (skill && item.beforeValue === false) skill.assignedBotIds = skill.assignedBotIds.filter((id) => id !== bot.id);
+      if (item.beforeValue === false) bot.skills = bot.skills.filter((id) => id !== item.skillId);
+    }
+    item.status = "rolled-back";
+    item.rolledBackAt = new Date().toISOString();
+    addActivity(`Director rolled back the approved ${item.type} change for ${bot.name}.`);
+  }
+  renderFeedback();
+  renderTeam();
+  renderSkills();
+  persist();
+});
+
 $("export-workspace").addEventListener("click", async () => {
   const bots = state.bots.map(({ chat, ...bot }) => bot);
   const payload = {
     format: "idirectorbots-workspace-v1",
+    databaseSchemaVersion: DB_VERSION,
     exportedAt: new Date().toISOString(),
     settings: {
       model: selectedModel,
@@ -2006,7 +2646,9 @@ $("export-workspace").addEventListener("click", async () => {
     },
     state: { ...state, bots },
     files: await dbGetAll("fs"),
-    encryptedVault: await dbGetAll("vault")
+    encryptedVault: await dbGetAll("vault"),
+    knowledgeChunks: await dbGetAll("chunks"),
+    knowledgeVectors: await dbGetAll("vectors")
   };
   const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
   const link = document.createElement("a");
@@ -2023,8 +2665,12 @@ $("import-workspace").addEventListener("change", async (event) => {
   try {
     const payload = JSON.parse(await file.text());
     if (payload.format !== "idirectorbots-workspace-v1" || !payload.state) throw new Error("Unsupported workspace file.");
+    const schemaVersion = Number(payload.databaseSchemaVersion || 1);
+    if (!Number.isInteger(schemaVersion) || schemaVersion < 1 || schemaVersion > DB_VERSION) {
+      throw new Error(`Unsupported workspace database schema version: ${payload.databaseSchemaVersion}.`);
+    }
     const imported = payload.state;
-    const allowed = ["bots", "workflows", "tools", "catalog", "skills", "routines", "memory", "teamMemory", "usage", "evaluations", "jobs", "notifications", "policies", "gitConfig", "daemonEndpoint", "activity", "suggestion"];
+    const allowed = ["bots", "workflows", "tools", "catalog", "skills", "routines", "memory", "teamMemory", "usage", "evaluations", "feedback", "learnedChanges", "databaseSettings", "jobs", "notifications", "policies", "gitConfig", "daemonEndpoint", "activity", "suggestion"];
     allowed.forEach((key) => { if (key in imported) state[key] = imported[key]; });
     state.approval = null;
     state.toolApprovals = [];
@@ -2042,6 +2688,12 @@ $("import-workspace").addEventListener("change", async (event) => {
     }
     for (const record of Array.isArray(payload.encryptedVault) ? payload.encryptedVault : []) {
       if (record.id) await dbPut("vault", record);
+    }
+    for (const record of Array.isArray(payload.knowledgeChunks) ? payload.knowledgeChunks : []) {
+      if (record.id && typeof record.text === "string") await dbPut("chunks", record);
+    }
+    for (const record of Array.isArray(payload.knowledgeVectors) ? payload.knowledgeVectors : []) {
+      if (record.id && Array.isArray(record.values)) await dbPut("vectors", record);
     }
     persist();
     renderAll();

@@ -53,6 +53,18 @@ button:active:not(:disabled) { transform: translateY(1px); }
 button:disabled { cursor: not-allowed; opacity: 0.58; }
 
 input, select { width: 100%; padding: 9px 12px; }
+textarea {
+  width: 100%;
+  min-height: 84px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #0b1220;
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 input:focus, select:focus, button:focus-visible, a:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;
@@ -162,6 +174,33 @@ a { color: var(--accent); }
   font-size: 12px;
   line-height: 1.5;
 }
+
+.database-collections, .knowledge-results, .knowledge-sources,
+.feedback-records, .learned-changes {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+.database-collections { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+.database-collection, .knowledge-result, .feedback-record, .learned-change {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--card-strong);
+  padding: 12px;
+}
+.database-collection strong { display: block; color: var(--accent); }
+.database-records {
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--muted);
+}
+.knowledge-result p, .feedback-record p, .learned-change p { overflow-wrap: anywhere; }
+.knowledge-result small, .feedback-record small { display: block; color: var(--muted); }
+.approval-grant { display: flex; align-items: flex-start; gap: 10px; margin: 14px 0; }
+.approval-grant input { width: auto; min-width: 18px; min-height: 18px; margin-top: 4px; }
+.learned-change .card-actions { margin-top: 10px; }
 
 main {
   max-width: 1160px;

@@ -1,1 +1,405 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>iDIRECTOR — Studio & Command Edition</title><meta name="description" content="DIRECT THE TEAM. BUILD THE THING. iDIRECTOR by Billy Fouts, creator of iDIRECTOR."><link rel="stylesheet" href="bot.css"></head><body><main><h1>iDIRECTOR</h1><p><strong>DIRECT THE TEAM. BUILD THE THING.</strong></p><p>By Billy Fouts, creator of iDIRECTOR. <a href="https://blueisbetta.github.io/idirector/">Open iDIRECTOR</a></p><p>AI teammates that get work done. Built by the iDIRECTOR team from Grok Bot research (<a href="https://grok.com/product/bot">grok.com/product/bot</a>): each Bot has its own job, works in parallel, hands work to other Bots, learns a workflow once, and asks for approval before sending, spending, deleting, or publishing. Credentials stay private.</p><h2>Team Bots - each with its own job</h2><div class="grid" id="team"></div><h2>Tools and connectors</h2><div class="grid" id="tools"></div><h2>Teach a workflow once</h2><input id="wf" placeholder="Triage inbox, draft replies, ask before sending"> <button id="teach">Teach Bot</button><ul id="workflows"></ul><h2>Approval gates</h2><label><input type="checkbox" id="approve" style="width:auto"> I approve this action</label><p><button data-gate="Send">Send</button> <button data-gate="Spend">Spend</button> <button data-gate="Delete">Delete</button> <button data-gate="Publish">Publish</button></p><h2>Proven Bot catalog</h2><div class="grid" id="catalog"></div><h2>Memory and improvement</h2><p>Context is kept on this device. Bots may suggest improvements, but nothing changes without your approval.</p><button id="suggest">Suggest an improvement</button><h2>Activity</h2><div id="log">Bot team ready.</div><p><a href="./">Back to iDIRECTOR</a></p></main><script src="bot.js"></script></body></html>
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>iDIRECTOR - Bot Command Studio</title>
+  <meta name="description" content="DIRECT THE TEAM. BUILD THE THING. iDIRECTOR by Billy Fouts.">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="bot.css">
+  <link rel="manifest" href="manifest.webmanifest">
+</head>
+<body>
+  <section class="activation-screen" id="activation-screen" role="dialog" aria-modal="true" aria-labelledby="activation-heading">
+    <div class="activation-card">
+      <p class="eyebrow">Brain Activation</p>
+      <h2 id="activation-heading">Activate the iDIRECTOR team</h2>
+      <p>Every bot uses <strong id="activation-model">nvidia/nemotron-3.5-super-vl-120b-a12b</strong>.</p>
+      <label for="activation-key">Your NVIDIA API key</label>
+      <input id="activation-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your own NVIDIA API key">
+      <label for="activation-passphrase">Create or unlock the Secure Cards passphrase</label>
+      <input id="activation-passphrase" type="password" autocomplete="new-password" placeholder="Passphrase used to encrypt this key on device">
+      <p class="muted">The API key is encrypted with WebCrypto and stored in IndexedDB on this device. It is sent only to NVIDIA's endpoint, never committed or logged.</p>
+      <button id="activate-brain" type="button">Test brain and activate</button>
+      <p class="feedback" id="activation-feedback" role="status" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <section class="onboarding-screen" id="onboarding-screen" role="dialog" aria-modal="true" aria-labelledby="onboarding-heading" hidden>
+    <div class="activation-card">
+      <p class="eyebrow">Onboarding</p>
+      <h2 id="onboarding-heading">Set up your team</h2>
+      <ol class="onboarding-steps">
+        <li id="onboarding-step">Brain activation is complete.</li>
+        <li>Set a Secure Cards passphrase to enable credential cards.</li>
+        <li>Meet the team, then start a first task.</li>
+      </ol>
+      <button id="onboarding-open-vault" type="button">Open vault setup</button>
+      <button class="secondary" id="onboarding-close" type="button">Start with the team</button>
+    </div>
+  </section>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <aside class="sidebar" aria-label="iDIRECTOR navigation">
+    <a class="brand" href="#main" aria-label="iDIRECTOR Bot Command Studio">
+      <span class="brand-mark" aria-hidden="true">iD</span>
+      <span><strong>iDIRECTOR</strong><small>Bot Command</small></span>
+    </a>
+    <nav aria-label="Primary">
+      <a class="nav-link active" href="#team-section" aria-current="page"><span aria-hidden="true">01</span> Team</a>
+      <a class="nav-link" href="#workflow-section"><span aria-hidden="true">02</span> Workflows</a>
+      <a class="nav-link" href="#skills-section"><span aria-hidden="true">03</span> Skills</a>
+      <a class="nav-link" href="#tools-section"><span aria-hidden="true">04</span> Tools</a>
+      <a class="nav-link" href="#fs-section"><span aria-hidden="true">05</span> Files</a>
+      <a class="nav-link" href="#vault-section"><span aria-hidden="true">06</span> Vault</a>
+      <a class="nav-link" href="#queue-section"><span aria-hidden="true">07</span> Tasks</a>
+      <a class="nav-link" href="#memory-heading"><span aria-hidden="true">08</span> Memory</a>
+      <a class="nav-link" href="#research-section"><span aria-hidden="true">09</span> Research</a>
+      <a class="nav-link" href="#policy-section"><span aria-hidden="true">10</span> Policies</a>
+      <a class="nav-link" href="#evaluation-section"><span aria-hidden="true">11</span> Evaluate</a>
+      <a class="nav-link" href="#activity-section"><span aria-hidden="true">12</span> Activity</a>
+    </nav>
+    <p class="creator">By Billy Fouts<br>Creator of iDIRECTOR</p>
+  </aside>
+
+  <main id="main" aria-hidden="true" inert>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">DIRECT THE TEAM. BUILD THE THING.</p>
+        <h1>Bot Command</h1>
+      </div>
+      <button class="secondary" id="clear-local" type="button" aria-label="Clear iDIRECTOR Bot local data">Reset local state</button>
+    </header>
+
+    <section id="brain-section" aria-labelledby="brain-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Shared team brain</p><h2 id="brain-heading">NVIDIA model settings</h2></div>
+      </div>
+      <div class="panel brain-panel">
+        <div class="brain-model">
+          <span class="eyebrow">All bots use</span>
+          <strong id="brain-model-id">nvidia/nemotron-3.5-super-vl-120b-a12b</strong>
+        </div>
+        <label for="nvidia-key">NVIDIA API key</label>
+        <div class="inline-form">
+          <input id="nvidia-key" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your own NVIDIA API key">
+          <button id="save-brain-key" type="button">Encrypt key in vault</button>
+          <button class="danger secondary" id="remove-brain-key" type="button">Remove key</button>
+        </div>
+        <p class="muted">The key is encrypted in IndexedDB on this device, never committed or logged, and sent only to the NVIDIA endpoint while the brain is unlocked. Unlock Secure Cards before replacing a saved key.</p>
+        <div class="brain-controls">
+          <label for="brain-model">Model
+            <select id="brain-model">
+              <option value="nvidia/nemotron-3.5-super-vl-120b-a12b">nvidia/nemotron-3.5-super-vl-120b-a12b</option>
+            </select>
+          </label>
+          <button id="test-brain" type="button">Test brain</button>
+        </div>
+        <p class="feedback" id="brain-feedback" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <section id="team-section" aria-labelledby="team-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Active squad</p><h2 id="team-heading">Team Bots</h2></div>
+        <span class="live-note" id="team-count"></span>
+      </div>
+      <div class="grid team-grid" id="team"></div>
+    </section>
+
+    <section id="workflow-section" aria-labelledby="workflow-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Repeatable instructions</p><h2 id="workflow-heading">Teach a workflow once</h2></div>
+      </div>
+      <form id="workflow-form" novalidate>
+        <label for="wf">Workflow instruction</label>
+        <div class="inline-form">
+          <input id="wf" name="workflow" autocomplete="off" placeholder="Triage inbox, draft replies, ask before sending">
+          <button id="teach" type="submit">Teach Bot</button>
+          <button class="danger secondary" id="clear-workflows" type="button">Clear</button>
+        </div>
+        <p class="feedback" id="workflow-feedback" role="status" aria-live="polite"></p>
+      </form>
+      <ul class="workflow-list" id="workflows"></ul>
+    </section>
+
+    <section aria-labelledby="approval-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Single-use gate</p><h2 id="approval-heading">Approval cards</h2></div>
+      </div>
+      <div class="approval-panel">
+        <div>
+          <label class="approval-grant" for="approve">
+            <input type="checkbox" id="approve">
+            Grant one local approval
+          </label>
+          <p class="muted" id="approval-status">No active approval. It expires 10 minutes after grant and is consumed by the first gate action.</p>
+        </div>
+        <div class="gate-row" aria-label="Protected actions">
+          <button data-gate="Send" type="button">Send</button>
+          <button data-gate="Spend" type="button">Spend</button>
+          <button data-gate="Delete" type="button">Delete</button>
+          <button data-gate="Publish" type="button">Publish</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="skills-section" aria-labelledby="skills-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">skills.sh catalog</p><h2 id="skills-heading">Skills</h2></div>
+      </div>
+      <p class="muted">Catalog entries describe local enablement metadata. This static app cannot install packages or execute downloaded skill instructions.</p>
+      <div class="grid skill-grid" id="skills"></div>
+    </section>
+
+    <section aria-labelledby="catalog-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Add proven roles</p><h2 id="catalog-heading">Bot catalog</h2></div>
+      </div>
+      <div class="grid" id="catalog"></div>
+    </section>
+
+    <section id="tools-section" aria-labelledby="tools-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Local capability switches</p><h2 id="tools-heading">Tools and connectors</h2></div>
+      </div>
+      <p class="muted">Off is the honest default. On enables only local simulation state; no credentials, network, or live external connection are available here.</p>
+      <div class="grid" id="tools"></div>
+    </section>
+
+    <section id="fs-section" aria-labelledby="fs-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">IndexedDB file drive</p><h2 id="fs-heading">Bot and team files</h2></div>
+      </div>
+      <p class="muted">Browser files persist on this device. Real operating-system filesystem and computer use require a separately authorized local daemon backend; this static app does not have OS access.</p>
+      <div class="panel fs-panel">
+        <div class="daemon-settings">
+          <label for="daemon-endpoint">Local daemon endpoint (settings only; not connected)</label>
+          <div class="inline-form">
+            <input id="daemon-endpoint" type="url" placeholder="http://127.0.0.1:8787">
+            <button id="save-daemon-endpoint" type="button">Save endpoint</button>
+          </div>
+          <p id="daemon-status" class="muted">No daemon configured. OS filesystem access is unavailable.</p>
+        </div>
+        <div class="fs-controls">
+          <label for="fs-scope">Drive scope
+            <select id="fs-scope">
+              <option value="team">Shared team</option>
+              <option value="finn">Finn</option>
+              <option value="maya">Maya</option>
+              <option value="devon">Devon</option>
+              <option value="operator">Operator</option>
+              <option value="ivy">Ivy</option>
+              <option value="leo">Leo</option>
+              <option value="aria">Aria</option>
+              <option value="nova">Nova</option>
+            </select>
+          </label>
+          <label for="fs-folder">New folder
+            <input id="fs-folder" placeholder="Folder name">
+          </label>
+          <button id="fs-create-folder" type="button">Create folder</button>
+          <label class="upload-label" for="fs-upload">Upload file
+            <input id="fs-upload" type="file">
+          </label>
+        </div>
+        <nav class="breadcrumb" id="fs-breadcrumb" aria-label="File drive location"></nav>
+        <div class="file-list" id="fs-list"></div>
+      </div>
+    </section>
+
+    <section id="research-section" aria-labelledby="research-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">CORS-aware web tools</p><h2 id="research-heading">Research</h2></div>
+      </div>
+      <div class="panel">
+        <form id="research-form" novalidate>
+          <label for="research-url">Source URL</label>
+          <div class="inline-form">
+            <input id="research-url" type="url" placeholder="https://example.com/page">
+            <button type="submit">Fetch source</button>
+          </div>
+        </form>
+        <p class="muted">Browser fetch can work only where CORS permits it. Failed fetches are reported honestly; no results are fabricated.</p>
+        <div id="research-results" class="research-results"></div>
+        <div class="search-links">
+          <a id="research-google" target="_blank" rel="noreferrer">Search Google</a>
+          <a id="research-ddg" target="_blank" rel="noreferrer">Search DuckDuckGo</a>
+        </div>
+      </div>
+    </section>
+
+    <section id="vault-section" aria-labelledby="vault-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Encrypted credential cards</p><h2 id="vault-heading">Secure Cards vault</h2></div>
+      </div>
+      <div class="vault-panel panel">
+        <div class="vault-lock">
+          <span class="vault-status" id="vault-status">Locked</span>
+          <label for="vault-passphrase">Passphrase</label>
+          <input id="vault-passphrase" type="password" autocomplete="off" placeholder="Vault passphrase">
+          <div class="card-actions">
+            <button id="vault-unlock" type="button">Unlock</button>
+            <button class="secondary" id="vault-lock" type="button">Lock now</button>
+          </div>
+          <p class="feedback" id="vault-feedback" role="status" aria-live="polite"></p>
+        </div>
+        <form class="vault-entry" id="vault-form" novalidate>
+          <h3>Add or edit card</h3>
+          <label for="vault-site">Website or service</label>
+          <input id="vault-site" autocomplete="off" placeholder="example.com">
+          <label for="vault-username">Username</label>
+          <input id="vault-username" autocomplete="off" placeholder="Masked entry">
+          <label for="vault-purpose">Purpose</label>
+          <input id="vault-purpose" autocomplete="off" placeholder="Publishing, support login">
+          <label for="vault-secret">Password or API key</label>
+          <input id="vault-secret" type="password" autocomplete="off" placeholder="Secret">
+          <button type="submit">Save encrypted card</button>
+        </form>
+        <div class="vault-cards">
+          <h3>Cards</h3>
+          <div id="vault-card-list"></div>
+        </div>
+      </div>
+      <div class="panel vault-request-panel">
+        <h3>Credential use approval</h3>
+        <label for="vault-request-bot">Bot</label>
+        <select id="vault-request-bot"></select>
+        <label for="vault-request-card">Card</label>
+        <select id="vault-request-card"></select>
+        <label for="vault-request-purpose">Purpose</label>
+        <input id="vault-request-purpose" placeholder="Specific approved action">
+        <div class="card-actions">
+          <button id="vault-request-approve" type="button">Approve this bot and card</button>
+          <button class="danger secondary" id="vault-request-deny" type="button">Deny</button>
+        </div>
+        <p class="muted">Bots never receive raw secrets. The app re-locks immediately after an approved action. Vault audit entries never include secrets.</p>
+      </div>
+    </section>
+
+    <section aria-labelledby="memory-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Device context</p><h2 id="memory-heading">Memory and routines</h2></div>
+      </div>
+      <div class="two-column">
+        <div class="panel">
+          <h3>Memory</h3>
+          <p class="muted" id="memory-status">No approved improvements.</p>
+          <label for="memory-search">Search memory</label>
+          <input id="memory-search" placeholder="Search shared and bot memory">
+          <label for="memory-scope">Memory scope</label>
+          <select id="memory-scope">
+            <option value="team">Shared team</option>
+            <option value="finn">Finn</option>
+            <option value="maya">Maya</option>
+            <option value="devon">Devon</option>
+            <option value="operator">Operator</option>
+            <option value="ivy">Ivy</option>
+            <option value="leo">Leo</option>
+            <option value="aria">Aria</option>
+            <option value="nova">Nova</option>
+          </select>
+          <label for="memory-text">Add memory</label>
+          <input id="memory-text" placeholder="Fact or preference">
+          <button id="memory-add" type="button">Save memory</button>
+          <div id="memory-list" class="memory-list"></div>
+          <button id="suggest" type="button">Suggest an improvement</button>
+          <div id="suggestion-card" hidden></div>
+        </div>
+        <form class="panel" id="routine-form" novalidate>
+          <h3>Routines / triggers</h3>
+          <label for="routine-name">Routine name</label>
+          <input id="routine-name" name="routineName" placeholder="Before publish">
+          <label for="routine-trigger">Trigger</label>
+          <select id="routine-trigger" name="trigger">
+            <option value="manual">Manual</option>
+            <option value="before-send">Before Send</option>
+            <option value="before-publish">Before Publish</option>
+            <option value="workflow-complete">Workflow complete</option>
+            <option value="schedule">Schedule</option>
+          </select>
+          <label for="routine-schedule">Schedule (while page is open)</label>
+          <input id="routine-schedule" type="datetime-local">
+          <button type="submit">Add routine</button>
+          <p class="feedback" id="routine-feedback" role="status" aria-live="polite"></p>
+          <ul id="routines" class="routine-list"></ul>
+        </form>
+      </div>
+    </section>
+
+    <section id="evaluation-section" aria-labelledby="evaluation-heading">
+      <div class="section-heading"><div><p class="eyebrow">Evidence harness</p><h2 id="evaluation-heading">Evaluation suite</h2></div></div>
+      <div class="panel">
+        <p class="muted">Runs local checks against current app behavior; this is not a live-model quality score.</p>
+        <button id="run-evaluations" type="button">Run same-task suite</button>
+        <div id="evaluation-results" class="evaluation-results"></div>
+      </div>
+    </section>
+    <section id="usage-section" aria-labelledby="usage-heading">
+      <div class="section-heading"><div><p class="eyebrow">NVIDIA usage</p><h2 id="usage-heading">Cost and request meter</h2></div></div>
+      <div class="panel">
+        <label for="usage-budget">Task budget (estimated tokens)</label>
+        <input id="usage-budget" type="number" min="1" value="50000">
+        <div id="usage-metrics" class="usage-metrics"></div>
+        <div id="budget-approval" class="approval-mini" hidden></div>
+      </div>
+    </section>
+    <section id="queue-section" aria-labelledby="queue-heading">
+      <div class="section-heading"><div><p class="eyebrow">Persistent work</p><h2 id="queue-heading">Long-running tasks</h2></div></div>
+      <div class="panel">
+        <form id="queue-form" novalidate>
+          <label for="queue-title">Task</label><input id="queue-title" placeholder="Implement and verify a change">
+          <label for="queue-bot">Assigned bot</label><select id="queue-bot"></select>
+          <button type="submit">Queue task</button>
+        </form>
+        <div id="notification-center" class="notification-center" aria-live="polite"></div>
+        <div id="task-queue" class="task-queue"></div>
+      </div>
+    </section>
+    <section id="policy-section" aria-labelledby="policy-heading">
+      <div class="section-heading"><div><p class="eyebrow">Permission policy</p><h2 id="policy-heading">Bot tool policies</h2></div></div>
+      <div class="panel"><div id="policy-grid" class="policy-grid"></div><div id="tool-approval-cards" class="tool-approval-cards"></div></div>
+    </section>
+    <section id="backup-section" aria-labelledby="backup-heading">
+      <div class="section-heading"><div><p class="eyebrow">Workspace portability</p><h2 id="backup-heading">Backup and restore</h2></div></div>
+      <div class="panel card-actions">
+        <button id="export-workspace" type="button">Export workspace</button>
+        <label class="upload-label" for="import-workspace">Import workspace<input id="import-workspace" type="file" accept="application/json"></label>
+      </div>
+      <p class="muted">Exports exclude NVIDIA keys and vault plaintext; the vault blob is included only as encrypted IndexedDB data.</p>
+    </section>
+    <section id="voice-section" aria-labelledby="voice-heading">
+      <div class="section-heading"><div><p class="eyebrow">Browser speech</p><h2 id="voice-heading">Voice</h2></div></div>
+      <div class="panel card-actions">
+        <button id="voice-input" type="button">Start voice input</button>
+        <label><input id="voice-output" type="checkbox"> Speak bot replies</label>
+        <span id="voice-status" class="muted">Checking browser support...</span>
+      </div>
+    </section>
+    <section id="git-section" aria-labelledby="git-heading">
+      <div class="section-heading"><div><p class="eyebrow">Deployment evidence</p><h2 id="git-heading">Git and deploy</h2></div></div>
+      <div class="panel">
+        <p id="git-status" class="muted">No repository token or deployment endpoint is configured. This static app cannot inspect or deploy a repository.</p>
+        <label for="git-repo">Repository URL</label><input id="git-repo" placeholder="https://github.com/owner/repo">
+        <label for="git-deploy-url">Pages deployment URL</label><input id="git-deploy-url" placeholder="https://owner.github.io/repo/">
+        <div class="card-actions">
+          <button id="git-save-config" type="button">Save repository checklist</button>
+          <button class="secondary" id="git-request-token" type="button">Use Secure Cards for GitHub token</button>
+        </div>
+        <ul id="deploy-checklist" class="routine-list"></ul>
+      </div>
+    </section>
+
+    <section id="activity-section" aria-labelledby="activity-heading">
+      <div class="section-heading">
+        <div><p class="eyebrow">Local event journal</p><h2 id="activity-heading">Activity</h2></div>
+        <button class="secondary" id="clear-activity" type="button">Clear activity</button>
+      </div>
+      <ol class="activity-list" id="activity" aria-live="polite"></ol>
+    </section>
+
+    <p class="footer-link"><a href="./">Back to iDIRECTOR</a></p>
+  </main>
+  <div class="toast-region" id="toast-region" aria-live="polite" aria-atomic="true"></div>
+  <script src="bot.js"></script>
+</body>
+</html>

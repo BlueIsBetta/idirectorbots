@@ -1,0 +1,13 @@
+const $=id=>document.getElementById(id),log=m=>{$('log').textContent=m};
+const bots=[['Finn','Builder','Builds the product and fixes code.'],['Maya','Spec','Writes the specification and plans work.'],['Devon','QA','Tests and verifies the result.'],['Operator','Approver','Approves on evidence before publish.']];
+$('team').innerHTML=bots.map(b=>`<div class="card"><strong>${b[0]}</strong> - ${b[1]}<p>${b[2]}</p><button data-handoff="${b[0]}">Hand off</button></div>`).join('');
+const tools=['Web browser','GitHub','Files','Calendar','Mail','Chat'];
+$('tools').innerHTML=tools.map(t=>`<div class="card"><strong>${t}</strong><p>Credentials stay private; never shown to the Bot.</p><button data-tool="${t}">Connected</button></div>`).join('');
+const catalog=[['Inbox Bot','Triages mail and drafts replies.'],['Meeting Bot','Joins calls, notes decisions, files follow-ups.'],['Research Bot','Gathers sources and compares options.'],['Release Bot','Verifies the build and prepares publishing.']];
+$('catalog').innerHTML=catalog.map(b=>`<div class="card"><strong>${b[0]}</strong><p>${b[1]}</p><button data-add="${b[0]}">Add to team</button></div>`).join('');
+let workflows=JSON.parse(localStorage.getItem('idirectorbot-workflows')||'[]');
+const show=()=>{$('workflows').innerHTML=workflows.map(w=>`<li>${w}</li>`).join('')};
+show();
+$('teach').onclick=()=>{const w=$('wf').value.trim();if(!w)return;workflows.push(w);localStorage.setItem('idirectorbot-workflows',JSON.stringify(workflows));show();log('Workflow learned: '+w)};
+document.addEventListener('click',e=>{const h=e.target.dataset.handoff,t=e.target.dataset.tool,a=e.target.dataset.add,g=e.target.dataset.gate;if(h)log(h+' handed work to the next Bot.');if(t)log(t+' connector toggled. Credentials remain private.');if(a)log(a+' added to your team.');if(g)log($('approve').checked?g+' approved and completed.':g+' blocked: approval required.')});
+$('suggest').onclick=()=>log('Suggestion: Devon checks every change before Publish. Approve it to apply; nothing changes without you.');
